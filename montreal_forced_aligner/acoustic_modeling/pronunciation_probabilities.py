@@ -201,24 +201,31 @@ class PronunciationProbabilityTrainer(AcousticModelTrainingMixin, PyniniTrainerM
                 )
                 for x in self.worker.dictionary_lookup.values()
             }
+            exception = None
             for dict_id, utt_id, phones in run_kaldi_function(
                 GeneratePronunciationsFunction, arguments, total_count=self.num_current_utterances
             ):
-                if utt_id not in texts or not texts[utt_id]:
+                if exception is not None:
                     continue
-
-                print(phones, file=output_alignment_files[dict_id])
-                print(
-                    re.sub(r"\s+", " ", phones.replace("#1", "").replace("#2", "")).strip(),
-                    file=output_files[dict_id],
-                )
-                print(texts[utt_id], file=input_files[dict_id])
+                try:
+                    if utt_id not in texts or not texts[utt_id]:
+                        continue
+                    output_string = re.sub(
+                        r"\s+", " ", phones.replace("#1", "").replace("#2", "")
+                    ).strip()
+                    output_alignment_files[dict_id].write(f"{phones}\n")
+                    output_files[dict_id].write(f"{output_string}\n")
+                    input_files[dict_id].write(f"{texts[utt_id]}\n")
+                except Exception as e:
+                    exception = e
             for f in input_files.values():
                 f.close()
             for f in output_files.values():
                 f.close()
             for f in output_alignment_files.values():
                 f.close()
+            if exception is not None:
+                raise exception
             self.pronunciations_complete = True
             os.makedirs(self.working_log_directory, exist_ok=True)
             dictionaries = session.query(Dictionary)
@@ -252,7 +259,7 @@ class PronunciationProbabilityTrainer(AcousticModelTrainingMixin, PyniniTrainerM
                     os.rename(d.lexicon_fst_path, d.lexicon_fst_path.with_suffix(".backup"))
                 os.rename(self.fst_path, d.lexicon_fst_path)
 
-                if False and not config.DEBUG:
+                if not config.DEBUG:
                     os.remove(self.output_path)
                     os.remove(self.input_far_path)
                     os.remove(self.output_far_path)
@@ -352,9 +359,6 @@ class PronunciationProbabilityTrainer(AcousticModelTrainingMixin, PyniniTrainerM
                 return
 
             silence_prob_sum = 0
-            initial_silence_prob_sum = 0
-            final_silence_correction_sum = 0
-            final_non_silence_correction_sum = 0
 
             with self.worker.session() as session:
                 dictionaries = session.query(Dictionary).all()
@@ -396,25 +400,25 @@ class PronunciationProbabilityTrainer(AcousticModelTrainingMixin, PyniniTrainerM
                                     data[k] = 0.5
                     if self.silence_probabilities:
                         d.silence_probability = data["silence_probability"]
-                        d.initial_silence_probability = data["initial_silence_probability"]
-                        d.final_silence_correction = data["final_silence_correction"]
-                        d.final_non_silence_correction = data["final_non_silence_correction"]
+                        # d.initial_silence_probability = data["initial_silence_probability"]
+                        # d.final_silence_correction = data["final_silence_correction"]
+                        # d.final_non_silence_correction = data["final_non_silence_correction"]
                         silence_prob_sum += d.silence_probability
-                        initial_silence_prob_sum += d.initial_silence_probability
-                        final_silence_correction_sum += d.final_silence_correction
-                        final_non_silence_correction_sum += d.final_non_silence_correction
+                        # initial_silence_prob_sum += d.initial_silence_probability
+                        # final_silence_correction_sum += d.final_silence_correction
+                        # final_non_silence_correction_sum += d.final_non_silence_correction
 
                 if self.silence_probabilities:
                     self.worker.silence_probability = silence_prob_sum / len(dictionaries)
-                    self.worker.initial_silence_probability = initial_silence_prob_sum / len(
-                        dictionaries
-                    )
-                    self.worker.final_silence_correction = final_silence_correction_sum / len(
-                        dictionaries
-                    )
-                    self.worker.final_non_silence_correction = (
-                        final_non_silence_correction_sum / len(dictionaries)
-                    )
+                    # self.worker.initial_silence_probability = initial_silence_prob_sum / len(
+                    #    dictionaries
+                    # )
+                    # self.worker.final_silence_correction = final_silence_correction_sum / len(
+                    #    dictionaries
+                    # )
+                    # self.worker.final_non_silence_correction = (
+                    #    final_non_silence_correction_sum / len(dictionaries)
+                    # )
                 session.commit()
             self.worker.write_lexicon_information()
             return

@@ -17,14 +17,11 @@ from pathlib import Path
 import dataclassy
 import pynini
 import pywrapfst
-from praatio.utilities.constants import Interval, TextgridFormats
+from praatio.utilities.constants import TextgridFormats
 from sqlalchemy.orm import scoped_session
-
-from montreal_forced_aligner.exceptions import CtmError
 
 __all__ = [
     "MfaArguments",
-    "CtmInterval",
     "TextFileType",
     "TextgridFormats",
     "SoundFileType",
@@ -83,6 +80,8 @@ class DatabaseImportData:
         List of dictionaries with :class:`~montreal_forced_aligner.db.SpeakerOrdering` properties
     utterance_objects: list[dict[str, Any]]
         List of dictionaries with :class:`~montreal_forced_aligner.db.Utterance` properties
+    phone_interval_objects: list[dict[str, Any]]
+        List of dictionaries with :class:`~montreal_forced_aligner.db.PhoneInterval` properties
     """
 
     speaker_objects: typing.List[typing.Dict[str, typing.Any]] = dataclassy.factory(list)
@@ -91,6 +90,8 @@ class DatabaseImportData:
     sound_file_objects: typing.List[typing.Dict[str, typing.Any]] = dataclassy.factory(list)
     speaker_ordering_objects: typing.List[typing.Dict[str, typing.Any]] = dataclassy.factory(list)
     utterance_objects: typing.List[typing.Dict[str, typing.Any]] = dataclassy.factory(list)
+    phone_interval_objects: typing.List[typing.Dict[str, typing.Any]] = dataclassy.factory(list)
+    word_interval_objects: typing.List[typing.Dict[str, typing.Any]] = dataclassy.factory(list)
 
     def add_objects(self, other_import: DatabaseImportData) -> None:
         """
@@ -107,6 +108,8 @@ class DatabaseImportData:
         self.sound_file_objects.extend(other_import.sound_file_objects)
         self.speaker_ordering_objects.extend(other_import.speaker_ordering_objects)
         self.utterance_objects.extend(other_import.utterance_objects)
+        self.phone_interval_objects.extend(other_import.phone_interval_objects)
+        self.word_interval_objects.extend(other_import.word_interval_objects)
 
 
 # noinspection PyUnresolvedReferences
@@ -273,8 +276,8 @@ class MfaArguments:
     ----------
     job_name: int
         Integer ID of the job
-    db_string: str
-        String for database connections
+    session: :class:`sqlalchemy.orm.scoped_session` or str
+        SqlAlchemy scoped session or string for database connections
     log_path: :class:`~pathlib.Path`
         Path to save logging information during the run
     """
@@ -437,6 +440,7 @@ class WordType(enum.Enum):
     music = 9  #: Words that represent music
     disambiguation = 10  #: Disambiguation symbols internal to Kaldi
     interjection = 11  #: Set of words that can be added on the fly to transcripts
+    extra = 12  #: Set of words that can be added on the fly to transcripts
 
     @classmethod
     def speech_types(cls):
@@ -475,40 +479,128 @@ class ClusterType(enum.Enum):
     meanshift = "meanshift"
 
 
+ISO_LANGUAGE_MAPPING = {}
+
+
 class Language(enum.Enum):
     """Enum for supported languages"""
 
-    unknown = "unknown"
-    catalan = "catalan"
-    chinese = "chinese"
-    croatian = "croatian"
-    danish = "danish"
-    dutch = "dutch"
-    english = "english"
-    finnish = "finnish"
-    french = "french"
-    german = "german"
-    greek = "greek"
-    italian = "italian"
-    japanese = "japanese"
-    korean = "korean"
-    lithuanian = "lithuanian"
-    macedonian = "macedonian"
-    multilingual = "multilingual"
-    norwegian = "norwegian"
-    polish = "polish"
-    portuguese = "portuguese"
-    romanian = "romanian"
-    russian = "russian"
-    slovenian = "slovenian"
-    spanish = "spanish"
-    swedish = "swedish"
-    thai = "thai"
-    ukrainian = "ukrainian"
+    unknown = None
+    afrikaans = "af"
+    amharic = "am"
+    arabic = "ar"
+    assamese = "as"
+    azerbaijani = "az"
+    bashkir = "ba"
+    belarusian = "be"
+    bulgarian = "bg"
+    bengali = "bn"
+    tibetan = "bo"
+    breton = "br"
+    bosnian = "bs"
+    catalan = "ca"
+    czech = "cs"
+    welsh = "cy"
+    danish = "da"
+    german = "de"
+    greek = "el"
+    english = "en"
+    spanish = "es"
+    estonian = "et"
+    basque = "eu"
+    farsi = "fa"
+    finnish = "fi"
+    faroese = "fo"
+    french = "fr"
+    galician = "gl"
+    gujarati = "gu"
+    hausa = "ha"
+    hebrew = "he"
+    hindi = "hi"
+    croatian = "hr"
+    haitian = "ht"
+    hungarian = "hu"
+    armenian = "hy"
+    indonesian = "id"
+    icelandic = "is"
+    italian = "it"
+    japanese = "ja"
+    georgian = "ka"
+    kazakh = "kk"
+    central_khmer = "km"
+    kannada = "kn"
+    korean = "ko"
+    latin = "la"
+    luxembourgish = "lb"
+    lingala = "ln"
+    lao = "lo"
+    lithuanian = "lt"
+    latvian = "lv"
+    malagasy = "mg"
+    maori = "mi"
+    macedonian = "mk"
+    malayalam = "ml"
+    mongolian = "mn"
+    marathi = "mr"
+    malay = "ms"
+    maltese = "mt"
+    burmese = "my"
+    nepali = "ne"
+    dutch = "nl"
+    flemish = "nl"
+    norwegian_nynorsk = "nn"
+    norwegian = "no"
+    occitan = "oc"
+    punjabi = "pa"
+    polish = "pl"
+    pashto = "ps"
+    portuguese = "pt"
+    romanian = "ro"
+    moldavian = "ro"
+    russian = "ru"
+    sanskrit = "sa"
+    sindhi = "sd"
+    sinhala = "si"
+    slovak = "sk"
+    slovenian = "sl"
+    shona = "sn"
+    somali = "so"
+    albanian = "sq"
+    serbian = "sr"
+    sundanese = "su"
+    swedish = "sv"
+    swahili = "sw"
+    tamil = "ta"
+    telegu = "te"
+    tajik = "tg"
+    thai = "th"
+    turkmen = "tk"
+    tagalog = "tl"
+    turkish = "tr"
+    tatar = "tt"
+    ukrainian = "uk"
+    urdu = "ur"
+    uzbek = "uz"
+    vietnamese = "vi"
+    yiddish = "yi"
+    yoruba = "yo"
+    yue = "yue"
+    chinese = "zh"
+    kinyarwanda = "rw"
+    mandarin = "zh-CN"
+    multilingual = None
 
     def __str__(self) -> str:
         """Name of phone set"""
         return self.name
+
+    @property
+    def display_name(self):
+        return self.name.replace("_", " ").title()
+
+    @property
+    def iso_code(self) -> typing.Optional[str]:
+        return self.value
 
 
 class ManifoldAlgorithm(enum.Enum):
@@ -1923,98 +2015,3 @@ class PronunciationProbabilityCounter:
         self.non_silence_following_counts.update(other_counter.non_silence_following_counts)
         self.silence_before_counts.update(other_counter.silence_before_counts)
         self.non_silence_before_counts.update(other_counter.non_silence_before_counts)
-
-
-# noinspection PyUnresolvedReferences
-@dataclassy.dataclass(slots=True)
-class CtmInterval:
-    """
-    Data class for intervals derived from CTM files
-
-    Parameters
-    ----------
-    begin: float
-        Start time of interval
-    end: float
-        End time of interval
-    label: str
-        Text of interval
-    confidence: float, optional
-        Confidence score of the interval
-    """
-
-    begin: float
-    end: float
-    label: typing.Union[int, str]
-    confidence: typing.Optional[float] = None
-
-    def __lt__(self, other: CtmInterval):
-        """Sorting function for CtmIntervals"""
-        return self.begin < other.begin
-
-    def __add__(self, other):
-        if isinstance(other, str):
-            return self.label + other
-        else:
-            self.begin += other
-            self.end += other
-
-    def __post_init__(self) -> None:
-        """
-        Check on data validity
-
-        Raises
-        ------
-        :class:`~montreal_forced_aligner.exceptions.CtmError`
-            If begin or end are not valid
-        """
-        if self.end < -1 or self.begin == 1000000:
-            raise CtmError(self)
-
-    def to_tg_interval(self, file_duration=None) -> Interval:
-        """
-        Converts the CTMInterval to
-        `PraatIO's Interval class <http://timmahrt.github.io/praatIO/praatio/utilities/constants.html#Interval>`_
-
-        Returns
-        -------
-        :class:`praatio.utilities.constants.Interval`
-            Derived PraatIO Interval
-        """
-        if self.end < -1 or self.begin == 1000000:
-            raise CtmError(self)
-        end = round(self.end, 6)
-        begin = round(self.begin, 6)
-        if file_duration is not None and end > file_duration:
-            end = round(file_duration, 6)
-        if begin >= end:
-            raise CtmError(self)
-        return Interval(round(self.begin, 6), end, self.label)
-
-
-# noinspection PyUnresolvedReferences
-@dataclassy.dataclass(slots=True)
-class WordCtmInterval:
-    """
-    Data class for word intervals derived from CTM files
-
-    Parameters
-    ----------
-    begin: float
-        Start time of interval
-    end: float
-        End time of interval
-    word_id: int
-        Integer id of word
-    pronunciation_id: int
-        Pronunciation integer id of word
-    """
-
-    begin: float
-    end: float
-    word_id: int
-    pronunciation_id: int
-
-    def __lt__(self, other: WordCtmInterval):
-        """Sorting function for WordCtmIntervals"""
-        return self.begin < other.begin

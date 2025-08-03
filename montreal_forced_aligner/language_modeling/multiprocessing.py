@@ -36,8 +36,8 @@ class TrainSpeakerLmArguments(MfaArguments):
     ----------
     job_name: int
         Integer ID of the job
-    db_string: str
-        String for database connections
+    session: :class:`sqlalchemy.orm.scoped_session` or str
+        SqlAlchemy scoped session or string for database connections
     log_path: :class:`~pathlib.Path`
         Path to save logging information during the run
     model_path: :class:`~pathlib.Path`
@@ -70,16 +70,18 @@ class TrainLmArguments(MfaArguments):
     ----------
     job_name: int
         Integer ID of the job
-    db_string: str
-        String for database connections
+    session: :class:`sqlalchemy.orm.scoped_session` or str
+        SqlAlchemy scoped session or string for database connections
     log_path: :class:`~pathlib.Path`
         Path to save logging information during the run
+    working_directory: :class:`~pathlib.Path`
+        Working directory
     symbols_path: :class:`~pathlib.Path`
         Words symbol table paths
-    oov_word: str
-        OOV word
     order: int
         Ngram order of the language models
+    oov_word: str
+        OOV word
     """
 
     working_directory: Path
@@ -119,8 +121,10 @@ class TrainLmFunction(KaldiFunction):
     def _run(self) -> None:
         """Run the function"""
         with self.session() as session, mfa_open(self.log_path, "w") as log_file:
-            word_query = session.query(Word.word).filter(
-                Word.word_type.in_(WordType.speech_types())
+            word_query = (
+                session.query(Word.word)
+                .filter(Word.word_type.in_(WordType.speech_types()))
+                .filter(Word.included == True)  # noqa
             )
             included_words = set(x[0] for x in word_query)
             utterance_query = session.query(Utterance.normalized_text, Utterance.text).filter(
@@ -156,9 +160,14 @@ class TrainLmFunction(KaldiFunction):
             for normalized_text, text in utterance_query:
                 if not normalized_text:
                     normalized_text = text
-                text = " ".join(
-                    x if x in included_words else self.oov_word for x in normalized_text.split()
-                )
+                words = normalized_text.split()
+                words = [
+                    x
+                    if not x.startswith("<cutoff-")
+                    else x.replace("<cutoff-", "").replace(">", "")
+                    for x in words
+                ]
+                text = " ".join(x if x in included_words else self.oov_word for x in words)
                 farcompile_proc.stdin.write(f"{text}\n".encode("utf8"))
                 farcompile_proc.stdin.flush()
                 self.callback(1)
@@ -294,7 +303,6 @@ class TrainSpeakerLmFunction(KaldiFunction):
                     .distinct()
                 )
                 for (speaker_id,) in speakers:
-                    print(speaker_id)
                     hclg_path = d.temp_directory.joinpath(f"{speaker_id}.fst")
                     if os.path.exists(hclg_path):
                         continue

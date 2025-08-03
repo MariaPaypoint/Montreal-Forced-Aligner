@@ -28,6 +28,7 @@ from montreal_forced_aligner.models import MODEL_TYPES
 
 __all__ = [
     "cleanup_logger",
+    "validate_corpus_directory",
     "validate_acoustic_model",
     "validate_g2p_model",
     "validate_ivector_extractor",
@@ -207,6 +208,44 @@ def validate_model_arg(name: str, model_type: str) -> typing.Union[Path, str]:
     return name
 
 
+def validate_corpus_directory(ctx, param, value):
+    """Validation callback for acoustic model paths"""
+    from montreal_forced_aligner import config
+
+    if value:
+        if not isinstance(value, Path):
+            value = Path(value)
+        if not value.exists():
+            raise click.BadParameter("Corpus directory does not exist.")
+        if value.is_file():
+            raise click.BadParameter("Corpus directory must be a directory, not a file.")
+        if not value.is_dir():
+            raise click.BadParameter("Corpus directory must be a directory.")
+        if str(value).startswith(str(config.TEMPORARY_DIRECTORY)):
+            raise click.BadParameter(
+                "Corpus directories must be outside of MFA's temporary directory to prevent data loss, "
+                "please move the corpus directory elsewhere and rerun."
+            )
+        return value
+
+
+def validate_output_directory(ctx, param, value):
+    """Validation callback for acoustic model paths"""
+    from montreal_forced_aligner import config
+
+    if value:
+        if not isinstance(value, Path):
+            value = Path(value)
+        if value.exists() and value.is_file():
+            raise click.BadParameter("Output directory must be a directory, not a file.")
+        if str(value).startswith(str(config.TEMPORARY_DIRECTORY)):
+            raise click.BadParameter(
+                "Output directories must be outside of MFA's temporary directory to prevent data loss and errors, "
+                "please specify a different output directory and rerun."
+            )
+        return value
+
+
 def validate_acoustic_model(ctx, param, value):
     """Validation callback for acoustic model paths"""
     if value:
@@ -266,6 +305,11 @@ def configure_pg(directory):
         "#unix_socket_directories.*": f"unix_socket_directories = '{config.database_socket()}'",
         "#listen_addresses = 'localhost'": "listen_addresses = ''",
         "max_connections = 100": "max_connections = 1000",
+        "#wal_level = replica": "wal_level = minimal",
+        "#fsync = on": "fsync = off",
+        "#synchronous_commit = on": "synchronous_commit = off",
+        "#full_page_writes = on": "full_page_writes = off",
+        "#max_wal_senders = 10": "max_wal_senders = 0",
     }
     if not config.DATABASE_LIMITED_MODE:
         configuration_updates.update(
@@ -273,16 +317,6 @@ def configure_pg(directory):
                 "#maintenance_work_mem = 64MB": "maintenance_work_mem = 1GB",
                 "#work_mem = 4MB": "work_mem = 128MB",
                 "shared_buffers = 128MB": "shared_buffers = 256MB",
-            }
-        )
-    else:
-        configuration_updates.update(
-            {
-                "#wal_level = replica": "wal_level = minimal",
-                "#fsync = on": "fsync = off",
-                "#synchronous_commit = on": "synchronous_commit = off",
-                "#full_page_writes = on": "full_page_writes = off",
-                "#max_wal_senders = 10": "max_wal_senders = 0",
             }
         )
     with mfa_open(directory.joinpath("postgresql.conf"), "r") as f:
@@ -464,7 +498,7 @@ def stop_server(mode: str = "smart") -> None:
     Parameters
     ----------
     mode: str, optional
-        Mode to to be passed to `pg_ctl`, defaults to "smart"
+        Mode to be passed to `pg_ctl`, defaults to "smart"
     """
     logger = logging.getLogger("mfa")
 

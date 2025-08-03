@@ -7,12 +7,11 @@ Helper functions
 .. autosummary::
    :toctree: generated/
 
-   SegmentVadFunction
-   SegmentVadArguments
+   SegmentTranscriptFunction
+   SegmentTranscriptArguments
    SegmentVadFunction
    SegmentVadArguments
    get_initial_segmentation
    merge_segments
    segment_utterance_transcript
    segment_utterance_vad
-   segment_utterance_vad_speech_brain

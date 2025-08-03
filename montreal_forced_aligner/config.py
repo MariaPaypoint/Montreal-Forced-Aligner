@@ -18,7 +18,7 @@ import yaml
 from dataclassy import dataclass
 
 from montreal_forced_aligner.exceptions import RootDirectoryError
-from montreal_forced_aligner.helper import mfa_open
+from montreal_forced_aligner.helper import mfa_open, MfaYamlDumper
 
 __all__ = [
     "generate_config_path",
@@ -132,7 +132,7 @@ def update_command_history(command_data: Dict[str, Any]) -> None:
     history.append(command_data)
     history = history[-50:]
     with mfa_open(path, "w") as f:
-        yaml.dump(history, f, Dumper=yaml.Dumper, allow_unicode=True)
+        yaml.dump(history, f, Dumper=MfaYamlDumper, allow_unicode=True)
 
 
 CLEAN = False
@@ -152,8 +152,8 @@ DATABASE_LIMITED_MODE = False
 AUTO_SERVER = True
 TEMPORARY_DIRECTORY = get_temporary_directory()
 GITHUB_TOKEN = None
+HF_TOKEN = None
 BLAS_NUM_THREADS = 1
-BYTES_LIMIT = 100e6
 CURRENT_PROFILE_NAME = os.getenv(MFA_PROFILE_VARIABLE, "global")
 
 
@@ -177,7 +177,6 @@ class MfaProfile:
     cleanup_textgrids: bool = True
     use_postgres: bool = False
     database_limited_mode: bool = False
-    bytes_limit: int = 100e6
     seed: int = 0
     num_jobs: int = 3
     blas_num_threads: int = 1
@@ -187,6 +186,7 @@ class MfaProfile:
     auto_server: bool = True
     temporary_directory: pathlib.Path = get_temporary_directory()
     github_token: typing.Optional[str] = None
+    hf_token: typing.Optional[str] = None
 
     def __getitem__(self, item):
         """Get key from profile"""
@@ -259,12 +259,15 @@ class MfaConfiguration:
             k: dataclassy.asdict(v) for k, v in self.profiles.items() if k != "global"
         }
         with mfa_open(global_configuration_file, "w") as f:
-            yaml.dump(data, f)
+            yaml.dump(data, f, Dumper=MfaYamlDumper)
 
     def load(self) -> None:
         """Load MFA configuration"""
         with mfa_open(self.config_path, "r") as f:
             data = yaml.load(f, Loader=yaml.Loader)
+        for k, v in data.items():
+            if any(k.endswith(x) for x in ["_path", "_directory", "_dir"]):
+                data[k] = pathlib.Path(v)
         for name, p in data.pop("profiles", {}).items():
             self.profiles[name] = MfaProfile()
             self.profiles[name].update(p)
@@ -307,7 +310,6 @@ GLOBAL_CONFIG = MfaConfiguration()
 MEMORY = joblib.Memory(
     location=os.path.join(get_temporary_directory(), "joblib_cache"),
     verbose=4 if VERBOSE else 0,
-    bytes_limit=BYTES_LIMIT,
 )
 
 os.environ["OMP_NUM_THREADS"] = f"{BLAS_NUM_THREADS}"

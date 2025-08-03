@@ -8,7 +8,7 @@ The primary workflow in MFA is forced alignment, where text is aligned to speech
 
 .. warning::
 
-   Speech-to-text functionality is pretty basic, and the model architecture used in MFA is older GMM-HMM and NGram models, so using something like :xref:`coqui` or Kaldi's ``nnet`` functionality will likely yield better quality transcriptions.
+   Speech-to-text functionality is pretty basic, and the model architecture used in MFA is older GMM-HMM and NGram models, so using something like :xref:`speechbrain` or :xref:`whisperx` will likely yield better quality transcriptions.
 
 .. hint::
 
@@ -20,5 +20,7 @@ The primary workflow in MFA is forced alignment, where text is aligned to speech
    alignment
    adapt_acoustic_model
    train_acoustic_model
+   finding_oovs
    dictionary_generating
    g2p_train
+   remap_dictionary

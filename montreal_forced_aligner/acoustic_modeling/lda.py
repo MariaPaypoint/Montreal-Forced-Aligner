@@ -95,13 +95,13 @@ class LdaAccStatsFunction(KaldiFunction):
                     Phone.phone_type.in_([PhoneType.silence, PhoneType.oov])
                 )
             ]
-            for dict_id in job.dictionary_ids:
-                ali_path = job.construct_path(self.working_directory, "ali", "ark", dict_id)
+            for d in job.dictionaries:
+                ali_path = job.construct_path(self.working_directory, "ali", "ark", d.name)
                 if not ali_path.exists():
                     continue
                 lda_logger.debug(f"Processing {ali_path}")
                 feat_path = job.construct_path(
-                    job.corpus.current_subset_directory, "feats", "scp", dictionary_id=dict_id
+                    job.corpus.current_subset_directory, "feats", "scp", dictionary_id=d.name
                 )
                 feature_archive = FeatureArchive(
                     feat_path,
@@ -164,12 +164,12 @@ class CalcLdaMlltFunction(KaldiFunction):
                     Phone.phone_type.in_([PhoneType.silence, PhoneType.oov])
                 )
             ]
-            for dict_id in job.dictionary_ids:
-                ali_path = job.construct_path(self.working_directory, "ali", "ark", dict_id)
+            for d in job.dictionaries:
+                ali_path = job.construct_path(self.working_directory, "ali", "ark", d.name)
                 if not ali_path.exists():
                     continue
                 lda_logger.debug(f"Processing {ali_path}")
-                feature_archive = job.construct_feature_archive(self.working_directory, dict_id)
+                feature_archive = job.construct_feature_archive(self.working_directory, d.name)
                 alignment_archive = AlignmentArchive(ali_path)
                 accumulator = MlltStatsAccumulator(
                     self.model_path, silence_phones, rand_prune=self.lda_options["random_prune"]
@@ -334,14 +334,22 @@ class LdaTrainer(TriphoneTrainer):
             os.remove(worker_lda_path)
         arguments = self.lda_acc_stats_arguments()
         lda = None
+        exception = None
         for result in run_kaldi_function(
             LdaAccStatsFunction, arguments, total_count=self.num_current_utterances
         ):
-            if not isinstance(result, str):
-                if lda is None:
-                    lda = result
-                else:
-                    lda.Add(result)
+            if exception is not None:
+                continue
+            try:
+                if not isinstance(result, str):
+                    if lda is None:
+                        lda = result
+                    else:
+                        lda.Add(result)
+            except Exception as e:
+                exception = e
+        if exception is not None:
+            raise exception
 
         log_path = self.working_log_directory.joinpath("lda_est.log")
 
@@ -392,14 +400,22 @@ class LdaTrainer(TriphoneTrainer):
         logger.info("Re-calculating LDA...")
         arguments = self.calc_lda_mllt_arguments()
         mllt_accs = None
+        exception = None
         for result in run_kaldi_function(
             CalcLdaMlltFunction, arguments, total_count=self.num_current_utterances
         ):
-            if not isinstance(result, str):
-                if mllt_accs is None:
-                    mllt_accs = result
-                else:
-                    mllt_accs.Add(result)
+            if exception is not None:
+                continue
+            try:
+                if not isinstance(result, str):
+                    if mllt_accs is None:
+                        mllt_accs = result
+                    else:
+                        mllt_accs.Add(result)
+            except Exception as e:
+                exception = e
+        if exception is not None:
+            raise exception
         if mllt_accs is None:
             raise TrainerError("No MLLT stats were found")
         log_path = os.path.join(
@@ -414,7 +430,7 @@ class LdaTrainer(TriphoneTrainer):
                 f"(acoustic model dimension: {acoustic_model.Dim()})"
             )
             lda_logger.debug(
-                f"Overall objective function improvement for MLLT is {objf_impr/count} "
+                f"Overall objective function improvement for MLLT is {objf_impr / count} "
                 f"over {count} frames, logdet is {mat.LogDet()}"
             )
             if mat.NumRows() != acoustic_model.Dim():

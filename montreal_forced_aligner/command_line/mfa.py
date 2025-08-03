@@ -21,9 +21,11 @@ from montreal_forced_aligner.command_line.create_segments import (
     create_segments_vad_cli,
 )
 from montreal_forced_aligner.command_line.diarize_speakers import diarize_speakers_cli
+from montreal_forced_aligner.command_line.find_oovs import find_oovs_cli
 from montreal_forced_aligner.command_line.g2p import g2p_cli
 from montreal_forced_aligner.command_line.history import history_cli
 from montreal_forced_aligner.command_line.model import model_cli
+from montreal_forced_aligner.command_line.remap_dictionary import remap_dictionary_cli
 from montreal_forced_aligner.command_line.server import server_cli
 from montreal_forced_aligner.command_line.tokenize import tokenize_cli
 from montreal_forced_aligner.command_line.train_acoustic_model import train_acoustic_model_cli
@@ -32,7 +34,11 @@ from montreal_forced_aligner.command_line.train_g2p import train_g2p_cli
 from montreal_forced_aligner.command_line.train_ivector_extractor import train_ivector_cli
 from montreal_forced_aligner.command_line.train_lm import train_lm_cli
 from montreal_forced_aligner.command_line.train_tokenizer import train_tokenizer_cli
-from montreal_forced_aligner.command_line.transcribe import transcribe_corpus_cli
+from montreal_forced_aligner.command_line.transcribe import (
+    transcribe_corpus_cli,
+    transcribe_speechbrain_cli,
+    transcribe_whisper_cli,
+)
 from montreal_forced_aligner.command_line.validate import (
     validate_corpus_cli,
     validate_dictionary_cli,
@@ -181,10 +187,12 @@ mfa_cli.add_command(diarize_speakers_cli)
 mfa_cli.add_command(create_segments_cli)
 mfa_cli.add_command(create_segments_vad_cli)
 mfa_cli.add_command(configure_cli)
+mfa_cli.add_command(find_oovs_cli)
 mfa_cli.add_command(history_cli)
 mfa_cli.add_command(g2p_cli)
 mfa_cli.add_command(model_cli, name="model")
 mfa_cli.add_command(model_cli, name="models")
+mfa_cli.add_command(remap_dictionary_cli)
 mfa_cli.add_command(server_cli)
 mfa_cli.add_command(tokenize_cli)
 mfa_cli.add_command(train_acoustic_model_cli)
@@ -194,6 +202,8 @@ mfa_cli.add_command(train_ivector_cli)
 mfa_cli.add_command(train_lm_cli)
 mfa_cli.add_command(train_tokenizer_cli)
 mfa_cli.add_command(transcribe_corpus_cli)
+mfa_cli.add_command(transcribe_speechbrain_cli)
+mfa_cli.add_command(transcribe_whisper_cli)
 mfa_cli.add_command(validate_corpus_cli)
 mfa_cli.add_command(validate_dictionary_cli)
 mfa_cli.add_command(version_cli)

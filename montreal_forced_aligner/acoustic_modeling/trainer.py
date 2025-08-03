@@ -11,6 +11,7 @@ import typing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+import sqlalchemy
 from _kalpy.hmm import AlignmentToPosterior
 from _kalpy.matrix import DoubleVector
 from kalpy.gmm.data import AlignmentArchive
@@ -24,15 +25,14 @@ from montreal_forced_aligner.abc import (
     ModelExporterMixin,
     TopLevelMfaWorker,
 )
-from montreal_forced_aligner.data import MfaArguments, WorkflowType
+from montreal_forced_aligner.data import MfaArguments, PhoneType, WorkflowType
 from montreal_forced_aligner.db import (
     CorpusWorkflow,
     Dictionary,
     Job,
-    PhoneInterval,
+    Phone,
     Speaker,
     Utterance,
-    WordInterval,
     bulk_update,
 )
 from montreal_forced_aligner.exceptions import ConfigError, KaldiProcessingError
@@ -98,8 +98,8 @@ class TransitionAccFunction(KaldiFunction):
                 .first()
             )
             transition_model, acoustic_model = read_gmm_model(self.model_path)
-            for dict_id in job.dictionary_ids:
-                ali_path = job.construct_path(self.working_directory, "ali", "ark", dict_id)
+            for d in job.dictionaries:
+                ali_path = job.construct_path(self.working_directory, "ali", "ark", d.name)
                 if not ali_path.exists():
                     continue
                 transition_accs = DoubleVector(transition_model.NumTransitionIds() + 1)
@@ -153,6 +153,8 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
         training_configuration: List[Tuple[str, Dict[str, Any]]] = None,
         phone_set_type: str = None,
         model_version: str = None,
+        subset_word_count: int = 3,
+        minimum_utterance_length: int = 1,
         **kwargs,
     ):
         self.param_dict = {
@@ -164,6 +166,7 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
         }
         self.final_identifier = None
         self.current_subset: int = 0
+        self.subset_word_count = subset_word_count
         self.current_aligner: Optional[AcousticModelTrainingMixin] = None
         self.current_trainer: Optional[AcousticModelTrainingMixin] = None
         self.current_acoustic_model: Optional[AcousticModel] = None
@@ -183,6 +186,8 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
             self.add_config(k, v)
         self.final_alignment = True
         self.model_version = model_version
+        self.boost_silence = 1.5
+        self.minimum_utterance_length = minimum_utterance_length
 
     @classmethod
     def default_training_configurations(cls) -> List[Tuple[str, Dict[str, Any]]]:
@@ -334,6 +339,12 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
                         update_mapping.append({"id": u_id, "ignored": True})
                         continue
                     words = text.split()
+                    if (
+                        self.minimum_utterance_length > 1
+                        and len(words) < self.minimum_utterance_length
+                    ):
+                        update_mapping.append({"id": u_id, "ignored": True})
+                        continue
                     if any(x in word_mapping for x in words):
                         continue
                     update_mapping.append({"id": u_id, "ignored": True})
@@ -375,8 +386,21 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
     def meta(self) -> MetaDict:
         """Metadata about the final round of training"""
         meta = self.training_configs[self.final_identifier].meta
+        with self.session() as session:
+            duration_information = {
+                k: (m, sd)
+                for k, m, sd in session.query(
+                    Phone.kaldi_label, Phone.mean_duration, Phone.sd_duration
+                ).filter(
+                    Phone.phone_type == PhoneType.non_silence,
+                    Phone.sd_duration != None,  # noqa
+                    Phone.sd_duration != 0,
+                )
+            }
         if self.model_version is not None:
             meta["version"] = self.model_version
+        if duration_information:
+            meta["duration_information"] = duration_information
         return meta
 
     def add_config(self, train_type: str, params: MetaDict) -> None:
@@ -459,7 +483,9 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
                 self.training_configs[self.final_identifier].working_directory
             )
             with self.session() as session:
-                for d in session.query(Dictionary):
+                for d in session.query(Dictionary).filter(
+                    ~Dictionary.name.in_(["default", "nonnative"])
+                ):
                     base_name = self.dictionary_base_names[d.id]
                     if d.use_g2p:
                         shutil.copyfile(
@@ -511,7 +537,9 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
             utterance_ids = set(
                 x[0]
                 for x in session.query(Utterance.id)
-                .filter(Utterance.in_subset == True, Utterance.duration_deviation > 10)  # noqa
+                .filter(Utterance.in_subset == True)  # noqa
+                .filter(Utterance.manual_alignments == False)  # noqa
+                .filter(sqlalchemy.or_(Utterance.duration_deviation > 10))
                 .all()
             )
             logger.debug(
@@ -573,7 +601,7 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
             else:
                 self.current_subset = None
                 trainer.subset = 0
-            self.subset_directory(self.current_subset)
+            self.subset_directory(self.current_subset, subset_folders=trainer.subset_folders)
             if previous is not None:
                 self.set_current_workflow(f"{previous.identifier}_ali")
                 self.current_aligner = previous
@@ -585,23 +613,19 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
                     not self.current_workflow.done
                     or not self.current_workflow.working_directory.exists()
                 ):
-                    logger.debug(f"Skipping {self.current_aligner.identifier} alignments")
                     self.align()
-                    with self.session() as session:
-                        session.query(WordInterval).delete()
-                        session.query(PhoneInterval).delete()
-                        session.commit()
+                    self.cleanup_alignments()
                     self.collect_alignments()
                     self.analyze_alignments()
+
                     if self.current_subset != 0:
                         self.quality_check_subset()
+                else:
+                    logger.debug(f"Skipping {self.current_aligner.identifier} alignments")
 
             self.set_current_workflow(trainer.identifier)
             if trainer.identifier.startswith("pronunciation_probabilities"):
-                with self.session() as session:
-                    session.query(WordInterval).delete()
-                    session.query(PhoneInterval).delete()
-                    session.commit()
+                self.cleanup_alignments()
                 trainer.train_pronunciation_probabilities()
             else:
                 trainer.train()
@@ -627,7 +651,7 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
         new_phone_lm_path = os.path.join(previous.working_directory, "phone_lm.fst")
         if not os.path.exists(new_phone_lm_path) and os.path.exists(phone_lm_path):
             shutil.copyfile(phone_lm_path, new_phone_lm_path)
-        logger.info(f"Completed training in {time.time()-begin} seconds!")
+        logger.info(f"Completed training in {time.time() - begin} seconds!")
 
     def transition_acc_arguments(self) -> List[TransitionAccArguments]:
         """
@@ -665,11 +689,19 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
         arguments = self.transition_acc_arguments()
         transition_model, acoustic_model = read_gmm_model(self.model_path)
         transition_accs = DoubleVector(transition_model.NumTransitionIds() + 1)
+        exception = None
         for result in run_kaldi_function(
             TransitionAccFunction, arguments, total_count=self.num_utterances
         ):
-            if not isinstance(result, int):
-                transition_accs.AddVec(1.0, result)
+            if exception is not None:
+                continue
+            try:
+                if not isinstance(result, int):
+                    transition_accs.AddVec(1.0, result)
+            except Exception as e:
+                exception = e
+        if exception is not None:
+            raise exception
         smoothing = 1
         phone_pdf_mapping = collections.defaultdict(collections.Counter)
         for tid in range(1, transition_model.NumTransitionIds() + 1):
@@ -684,10 +716,7 @@ class TrainableAligner(TranscriberMixin, TopLevelMfaWorker, ModelExporterMixin):
         logger.info("Finished accumulating transition stats!")
 
     def finalize_training(self):
-        with self.session() as session:
-            session.query(WordInterval).delete()
-            session.query(PhoneInterval).delete()
-            session.commit()
+        self.cleanup_alignments()
         self.compute_phone_pdf_counts()
         self.collect_alignments()
         self.analyze_alignments()

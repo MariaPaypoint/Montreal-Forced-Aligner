@@ -44,12 +44,14 @@ extensions = [
     "sphinx.ext.mathjax",
     "sphinx.ext.intersphinx",
     "sphinx.ext.extlinks",
+    #"sphinx_immaterial",
     "myst_parser",
     "external_links",
     # "numpydoc",
     "sphinx.ext.napoleon",
     "sphinx_design",
     "sphinx.ext.viewcode",
+    "sphinx_immaterial.graphviz",
     "sphinx_click",
     # "sphinx_autodoc_typehints",
 ]
@@ -61,7 +63,6 @@ intersphinx_mapping = {
     "sqlalchemy": ("https://docs.sqlalchemy.org/en/14/", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
     "python": ("https://docs.python.org/3", None),
-    "Bio": ("https://biopython.org/docs/latest/api/", None),
     "click": ("https://click.palletsprojects.com/en/8.1.x/", None),
 }
 rst_prolog = """
@@ -76,8 +77,21 @@ extlinks = {
 
 xref_links = {
     "mfa_models": ("MFA Models", "https://mfa-models.readthedocs.io/"),
+    "mfa_models_repo": (
+        "MFA Models repository",
+        "https://github.com/MontrealCorpusTools/mfa-models",
+    ),
+    "mfa_adaptation_scripts": (
+        "MFA Adaptation workshop scripts",
+        "https://github.com/mmcauliffe/mfa-adaptation/tree/main/scripts",
+    ),
+    "mfa_model_scripts": (
+        "MFA-Models training scripts",
+        "https://github.com/MontrealCorpusTools/mfa-models/tree/main/scripts/training_models",
+    ),
     "anchor": ("Anchor Annotator", "https://anchor-annotator.readthedocs.io/en/latest/"),
     "speechbrain": ("SpeechBrain", "https://speechbrain.github.io/"),
+    "whisperx": ("WhisperX", "https://github.com/m-bain/whisperX"),
     "scikit-learn": ("scikit-learn", "https://scikit-learn.org/stable/index.html"),
     "spacy-pkuseg": ("spacy-pkuseg", "https://github.com/explosion/spacy-pkuseg"),
     "hanziconv": ("hanziconv", "https://github.com/berniey/hanziconv"),
@@ -125,7 +139,6 @@ xref_links = {
         "https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner/issues",
     ),
     "memcauliffe.com": ("Michael McAuliffe's blog", "https://memcauliffe.com"),
-    "@wavable": ("@wavable", "https://twitter.com/wavable"),
     "@mmcauliffe.bsky.social": (
         "@mmcauliffe.bsky.social",
         "https://bsky.app/profile/mmcauliffe.bsky.social",
@@ -134,6 +147,7 @@ xref_links = {
     "wagner": ("Michael Wagner", "https://prosodylab.org/"),
     "coles": ("Arlie Coles", "https://a-coles.github.io/"),
     "chodroff": ("Eleanor Chodroff", "https://www.eleanorchodroff.com/"),
+    "chenzixu": ("Chenzi Xu", "https://chenzixu.rbind.io/"),
     "dias": ("Danoja Dias", "https://medium.com/breaktheloop"),
     "rutgers_spanish_portuguese": (
         "Rutgers University Department of Spanish and Portuguese",
@@ -166,7 +180,6 @@ xref_links = {
         "Corpus Phonetics Tutorial",
         "https://eleanorchodroff.com/tutorial/intro.html",
     ),
-    "coqui": ("Coqui", "https://coqui.ai/"),
     "conda_installation": (
         "Conda installation",
         "https://docs.conda.io/projects/conda/en/latest/user-guide/install/index.html",
@@ -352,6 +365,7 @@ html_theme_options = {
             "name": "Pretrained MFA models",
         },
     ],
+    "font": "Segoe UI",
     "icon_links": [
         {
             "name": "GitHub",
